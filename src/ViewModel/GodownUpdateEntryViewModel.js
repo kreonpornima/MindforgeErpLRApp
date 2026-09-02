@@ -1,6 +1,11 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useCallback, useRef } from 'react';
 import { Alert } from 'react-native';
 import { godownUpdateService } from '../services/godownUpdateService';
+import { useLazyList } from '../hooks/useLazyList';
+
+// fetchGodownData takes the field name, so wrap each one in a stable fetcher.
+const fetchFromGodown = () => godownUpdateService.fetchGodownData('fromgodown');
+const fetchToGodown = () => godownUpdateService.fetchGodownData('togodown');
 
 export const useGodownUpdateEntryViewModel = () => {
   // ─── Form field state ──────────────────────────────────────────────────────
@@ -8,10 +13,9 @@ export const useGodownUpdateEntryViewModel = () => {
   const [toGodown, setToGodown] = useState(null);
   const [remark, setRemark] = useState('');
 
-  // ─── Dropdown data state ───────────────────────────────────────────────────
-  const [fromGodownList, setFromGodownList] = useState([]);
-  const [toGodownList, setToGodownList] = useState([]);
-  const [dropdownLoading, setDropdownLoading] = useState(false);
+  // ─── Dropdown data (each fetched on first open, not on mount) ──────────────
+  const fromGodownSrc = useLazyList(fetchFromGodown, 'godownUpdate/from');
+  const toGodownSrc = useLazyList(fetchToGodown, 'godownUpdate/to');
 
   // ─── Barcode state ─────────────────────────────────────────────────────────
   const [scannedBarcodes, setScannedBarcodes] = useState([]);
@@ -26,27 +30,6 @@ export const useGodownUpdateEntryViewModel = () => {
   // ─── Refs for scroll-to-scanner ────────────────────────────────────────────
   const scrollViewRef = useRef(null);
   const scannerSectionY = useRef(null);
-
-  // ─── Load dropdowns on mount ───────────────────────────────────────────────
-  useEffect(() => {
-    loadDropdownData();
-  }, []);
-
-  const loadDropdownData = async () => {
-    setDropdownLoading(true);
-    try {
-      const [fromRes, toRes] = await Promise.all([
-        godownUpdateService.fetchGodownData('fromgodown'),
-        godownUpdateService.fetchGodownData('togodown'),
-      ]);
-      if (fromRes.success) setFromGodownList(fromRes.data);
-      if (toRes.success) setToGodownList(toRes.data);
-    } catch (error) {
-      console.error('Error loading godown data:', error);
-    } finally {
-      setDropdownLoading(false);
-    }
-  };
 
   // ─── Barcode helpers ───────────────────────────────────────────────────────
   const cleanBarcode = barcode => {
@@ -434,9 +417,12 @@ export const useGodownUpdateEntryViewModel = () => {
     setRemark,
 
     // Dropdown lists
-    fromGodownList,
-    toGodownList,
-    dropdownLoading,
+    fromGodownList: fromGodownSrc.data,
+    fromGodownLoading: fromGodownSrc.loading,
+    loadFromGodownList: fromGodownSrc.load,
+    toGodownList: toGodownSrc.data,
+    toGodownLoading: toGodownSrc.loading,
+    loadToGodownList: toGodownSrc.load,
 
     // Barcode / grid
     scannedBarcodes,

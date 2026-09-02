@@ -1,6 +1,7 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useCallback, useRef } from 'react';
 import { Alert } from 'react-native';
 import { gatePassService } from '../services/gatePassService';
+import { useLazyList } from '../hooks/useLazyList';
 
 export const useGatePassViewModel = () => {
   // ─── Form field state ──────────────────────────────────────────────────────
@@ -8,9 +9,8 @@ export const useGatePassViewModel = () => {
   const [vehicleNo, setVehicleNo] = useState('');
   const [remark, setRemark] = useState('');
 
-  // ─── Dropdown data state ───────────────────────────────────────────────────
-  const [mukadamList, setMukadamList] = useState([]);
-  const [dropdownLoading, setDropdownLoading] = useState(false);
+  // ─── Dropdown data (fetched on first open, not on mount) ───────────────────
+  const mukadamSrc = useLazyList(gatePassService.fetchMukadamData, 'gatePass/mukadam');
 
   // ─── Barcode state ─────────────────────────────────────────────────────────
   const [scannedBarcodes, setScannedBarcodes] = useState([]);
@@ -25,23 +25,6 @@ export const useGatePassViewModel = () => {
   // ─── Refs for scroll-to-scanner ────────────────────────────────────────────
   const scrollViewRef = useRef(null);
   const scannerSectionY = useRef(null);
-
-  // ─── Load dropdowns on mount ───────────────────────────────────────────────
-  useEffect(() => {
-    loadDropdownData();
-  }, []);
-
-  const loadDropdownData = async () => {
-    setDropdownLoading(true);
-    try {
-      const mukadamRes = await gatePassService.fetchMukadamData();
-      if (mukadamRes.success) setMukadamList(mukadamRes.data);
-    } catch (error) {
-      console.error('Error loading mukadam data:', error);
-    } finally {
-      setDropdownLoading(false);
-    }
-  };
 
   // ─── Barcode helpers ───────────────────────────────────────────────────────
   const cleanBarcode = barcode => {
@@ -420,8 +403,9 @@ export const useGatePassViewModel = () => {
     setRemark,
 
     // Dropdown lists
-    mukadamList,
-    dropdownLoading,
+    mukadamList: mukadamSrc.data,
+    mukadamLoading: mukadamSrc.loading,
+    loadMukadamList: mukadamSrc.load,
 
     // Barcode / grid
     scannedBarcodes,

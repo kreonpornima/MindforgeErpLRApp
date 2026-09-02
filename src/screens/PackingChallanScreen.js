@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import {
   View, Text, TouchableOpacity, StyleSheet, ScrollView,
   Alert, ActivityIndicator, KeyboardAvoidingView, Platform,
@@ -9,6 +9,7 @@ import CustomDropdown from '../components/CustomDropdown';
 import MultiSelectDropdown from '../components/MultiSelectDropdown';
 import { COLORS, SIZES, FONTS } from '../utils/constants';
 import { packingChallanService } from '../services/packingChallanService';
+import { useLazyList } from '../hooks/useLazyList';
 
 // Format a numeric value for display — rounds to ≤2 decimals and strips float
 // noise (e.g. -2.13e-14 → 0, -37.200000000000045 → -37.2).
@@ -26,40 +27,45 @@ export default function PackingChallanScreen({ navigation }) {
   const [partyId, setPartyId] = useState('');
   const [orderno, setOrderno] = useState([]);            // selected order values
 
-  const [hasteyData, setHasteyData] = useState([]);      // [{ label, value }]
+  const hasteySrc = useLazyList(packingChallanService.getHastey, 'pc/hastey');
   const [partyData, setPartyData] = useState([]);        // [{ label, value }]
   const [orderNoData, setOrderNoData] = useState([]);    // [{ label, value, entryno, ... }]
 
   const [items, setItems] = useState([]);                // fetched line items (tagged w/ orderno)
   const [selected, setSelected] = useState([]);          // selected items (by orderRefId)
 
-  const [loading, setLoading] = useState({ hastey: false, party: false, orderno: false, fetch: false });
+  const [loading, setLoading] = useState({ party: false, orderno: false, fetch: false });
   const set = (k, v) => setLoading(prev => ({ ...prev, [k]: v }));
 
-  // Load hastey list on open (Party loads only after a hastey is picked)
-  useEffect(() => {
-    (async () => {
-      set('hastey', true);
-      setHasteyData(await packingChallanService.getHastey());
-      set('hastey', false);
-    })();
-  }, []);
+  // Hastey list loads on first tap of the dropdown. Party is optional: it loads
+  // on its own (all parties) when tapped, and re-filters if a hastey is picked.
+  // Orders load only after a party.
 
-  // Hastey → load the parties that belong to it; clear everything downstream
+  // Load the party list, optionally filtered by the given hastey ('' = all).
+  const loadParties = async (hastey = '') => {
+    set('party', true);
+    setPartyData(await packingChallanService.lookup('party', hastey));
+    set('party', false);
+  };
+
+  // First tap of the Party dropdown → load all parties (only if not loaded yet)
+  const onPartyOpen = () => {
+    if (partyData.length === 0 && !loading.party) loadParties(hasteyId);
+  };
+
+  // Hastey → re-filter the parties to that hastey; clear everything downstream
   const onHastey = async value => {
     setHasteyId(value);
     setPartyId(''); setPartyData([]);
     setOrderno([]); setOrderNoData([]); setItems([]); setSelected([]);
-    set('party', true);
-    setPartyData(await packingChallanService.lookup('party', value));
-    set('party', false);
+    await loadParties(value);
   };
 
   const onParty = async value => {
     setPartyId(value);
     setOrderno([]); setOrderNoData([]); setItems([]); setSelected([]);
     set('orderno', true);
-    setOrderNoData(await packingChallanService.getOrders(value));
+    setOrderNoData(await packingChallanService.getOrders(value, JSON.stringify({ Hastey: hasteyId || '', Partyid: value })));
     set('orderno', false);
   };
 
@@ -117,15 +123,16 @@ export default function PackingChallanScreen({ navigation }) {
           <ScrollView style={styles.scrollView} contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
             {/* Hastey */}
             <CustomDropdown
-              label="Hastey *"
-              data={hasteyData}
+              label="Hastey"
+              data={hasteySrc.data}
               value={hasteyId}
               onChange={item => onHastey(item.value)}
               placeholder="Select Hastey"
-              loading={loading.hastey}
+              loading={hasteySrc.loading}
+              onOpen={hasteySrc.load}
             />
 
-            {/* Party */}
+            {/* Party — optional; no longer gated by Hastey */}
             <CustomDropdown
               label="Party *"
               data={partyData}
@@ -133,7 +140,7 @@ export default function PackingChallanScreen({ navigation }) {
               onChange={item => onParty(item.value)}
               placeholder="Select Party"
               loading={loading.party}
-              disabled={!hasteyId}
+              onOpen={onPartyOpen}
             />
 
             {/* Order No */}

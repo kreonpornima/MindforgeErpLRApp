@@ -90,7 +90,8 @@ const StockCheckingScreen = ({ navigation, route }) => {
             value={vm.checker}
             onChange={item => vm.setChecker(item.value)}
             placeholder="Select Checker"
-            loading={vm.dropdownLoading}
+            loading={vm.checkerLoading}
+            onOpen={vm.loadCheckerList}
           />
 
           <CustomDropdown
@@ -99,7 +100,8 @@ const StockCheckingScreen = ({ navigation, route }) => {
             value={vm.godown}
             onChange={item => vm.setGodown(item.value)}
             placeholder="Select Godown"
-            loading={vm.dropdownLoading}
+            loading={vm.godownLoading}
+            onOpen={vm.loadGodownList}
           />
 
           <CustomDropdown
@@ -108,7 +110,8 @@ const StockCheckingScreen = ({ navigation, route }) => {
             value={vm.rack}
             onChange={item => vm.setRack(item.value)}
             placeholder="Select Rack"
-            loading={vm.dropdownLoading}
+            loading={vm.rackLoading}
+            onOpen={vm.loadRackList}
           />
 
           {/* Scan Barcode Section */}

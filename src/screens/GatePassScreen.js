@@ -89,7 +89,8 @@ const GatePassScreen = ({ navigation }) => {
             value={vm.mukadam}
             onChange={item => vm.setMukadam(item.value)}
             placeholder="Select Mukadam"
-            loading={vm.dropdownLoading}
+            loading={vm.mukadamLoading}
+            onOpen={vm.loadMukadamList}
           />
 
           {/* Vehicle No. */}

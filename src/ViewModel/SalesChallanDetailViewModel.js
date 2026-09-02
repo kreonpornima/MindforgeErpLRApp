@@ -3,6 +3,7 @@ import { Alert } from 'react-native';
 import { API_CONFIG, buildOrderPdfUrl } from '../config/api';
 import { salesService } from '../services/salesService';
 import { storageService } from '../services/storageService';
+import { useLazyList } from '../hooks/useLazyList';
 
 export const useSalesChallanDetailViewModel = ({
   selectedItems,
@@ -20,10 +21,9 @@ export const useSalesChallanDetailViewModel = ({
     remark: '',
   });
 
-  // ─── Consignee dropdown ───────────────────────────────────────────────────────
+  // ─── Consignee dropdown (fetched on first open, not on mount) ────────────────
   const [consignee, setConsignee] = useState(null);
-  const [consigneeList, setConsigneeList] = useState([]);
-  const [dropdownLoading, setDropdownLoading] = useState(false);
+  const consigneeSrc = useLazyList(salesService.fetchConsigneeData, 'sales/consignee');
 
   // ─── Barcode / grid state ─────────────────────────────────────────────────────
   const [scannedBarcodes, setScannedBarcodes] = useState([]);
@@ -57,23 +57,6 @@ export const useSalesChallanDetailViewModel = ({
       }));
     }
   }, [challanData, formData, selectedItems]);
-
-  // ─── Load consignee dropdown on mount ────────────────────────────────────────
-  useEffect(() => {
-    loadConsigneeData();
-  }, []);
-
-  const loadConsigneeData = async () => {
-    setDropdownLoading(true);
-    try {
-      const res = await salesService.fetchConsigneeData();
-      if (res.success) setConsigneeList(res.data);
-    } catch (error) {
-      console.error('Error loading consignee data:', error);
-    } finally {
-      setDropdownLoading(false);
-    }
-  };
 
   // ─── Form field change ────────────────────────────────────────────────────────
   const handleFieldChange = (field, value) => {
@@ -506,6 +489,30 @@ export const useSalesChallanDetailViewModel = ({
       return;
     }
 
+    // app_sc_save refuses the whole challan if ANY staged row has orno='No':
+    //   select top 1 @success=0, @msg='Without Order Cannot Save'
+    //   from ord_barscan where orno='no' and isnull(qty,0)>0 and userid=@userid
+    // app_sc_scan sets Orno='No' when the barcode's quality+design doesn't match
+    // any selected order line with balance left. The SP's @msg is never returned
+    // (that select is commented out), so catch it here and name the barcodes.
+    const ono = it => it.Orno ?? it.orno ?? it.ORNO;
+    const unlinked = scannedBarcodes.filter(
+      it => !it._notFound && String(ono(it) ?? '').trim().toLowerCase() === 'no',
+    );
+    if (unlinked.length) {
+      const list = unlinked
+        .map(it => it.Barcode || it.barcode || '?')
+        .slice(0, 5)
+        .join(', ');
+      Alert.alert(
+        'Cannot Save — Barcode Not Linked to an Order',
+        `${unlinked.length} scanned barcode(s) are not matched to any selected order, so the server will reject the whole challan.\n\n${list}${
+          unlinked.length > 5 ? ', …' : ''
+        }\n\nRemove them, or go back and select the order they belong to.`,
+      );
+      return;
+    }
+
     setSaving(true);
     try {
       const uniqueids = challanData?.uniqueid || '';
@@ -543,9 +550,16 @@ export const useSalesChallanDetailViewModel = ({
       if (response.success === true || response.success === 'true') {
         const result = response.data?.[0];
         if (!result) {
+          // app_sc_save ends with `select entryno, ID from fabout where id=@new_id`,
+          // which returns zero rows when the challan was not created. Reading
+          // result.msg here threw a TypeError that the catch below turned into a
+          // generic "Please try again", hiding the real reason. Surface it instead.
+          console.error('[salesChallan] save returned no row:', JSON.stringify(response));
           Alert.alert(
             'Error',
-            result.msg || response.msg || 'Unexpected response from server',
+            response.msg ||
+              response.message ||
+              'The server did not create the challan. The usual cause is a scanned barcode that is not linked to any selected order ("Without Order Cannot Save").',
           );
           return;
         }
@@ -594,8 +608,9 @@ export const useSalesChallanDetailViewModel = ({
     // Consignee
     consignee,
     setConsignee,
-    consigneeList,
-    dropdownLoading,
+    consigneeList: consigneeSrc.data,
+    consigneeLoading: consigneeSrc.loading,
+    loadConsigneeList: consigneeSrc.load,
 
     // Barcode / grid
     scannedBarcodes,

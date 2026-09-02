@@ -108,7 +108,8 @@ const SalesChallanDetailScreen = ({ navigation, route }) => {
               value={vm.consignee}
               onChange={item => vm.setConsignee(item.value)}
               placeholder="Select Consignee"
-              loading={vm.dropdownLoading}
+              loading={vm.consigneeLoading}
+              onOpen={vm.loadConsigneeList}
             />
 
             {/* Delivery At */}

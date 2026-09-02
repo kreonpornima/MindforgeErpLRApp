@@ -67,6 +67,7 @@ export async function uploadFile(
   templateId = null,
   user = 'MOBILE',
   clientDB = null,
+  docType = null,
 ) {
   const url = `${BASE_URL}?action=upload`;
   const formData = new FormData();
@@ -89,6 +90,9 @@ export async function uploadFile(
   if (templateId) formData.append('template_id', String(templateId));
   formData.append('user', user);
   if (clientDB) formData.append('client_db', clientDB);
+  // Selects the AI_Doc_Templates row set (e.g. 'BIL' for Purchase Bill scans).
+  // Omitted → server defaults to 'LR' (unchanged behavior for existing callers).
+  if (docType) formData.append('doc_type', docType);
 
   // Append RegID and user_id
   try {

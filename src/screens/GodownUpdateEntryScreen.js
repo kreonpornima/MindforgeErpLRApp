@@ -89,7 +89,8 @@ const GodownUpdateEntryScreen = ({ navigation }) => {
             value={vm.fromGodown}
             onChange={item => vm.setFromGodown(item.value)}
             placeholder="Select From Godown"
-            loading={vm.dropdownLoading}
+            loading={vm.fromGodownLoading}
+            onOpen={vm.loadFromGodownList}
           />
 
           {/* To Godown */}
@@ -99,7 +100,8 @@ const GodownUpdateEntryScreen = ({ navigation }) => {
             value={vm.toGodown}
             onChange={item => vm.setToGodown(item.value)}
             placeholder="Select To Godown"
-            loading={vm.dropdownLoading}
+            loading={vm.toGodownLoading}
+            onOpen={vm.loadToGodownList}
           />
 
           {/* Remark */}

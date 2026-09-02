@@ -25,6 +25,7 @@ import ResultCard from '../components/ResultCard';
 import HistoryItem from '../components/HistoryItem';
 import CropAdjustModal from '../components/CropAdjustModal';
 import LrMatchPopup from '../components/LrMatchPopup';
+import ValidationPopup from '../components/ValidationPopup';
 
 export default function ScanScreen({
   templateId = null,
@@ -44,6 +45,8 @@ export default function ScanScreen({
   const [lrMatchStatus, setLrMatchStatus] = useState(null);
   const [lrMatchData, setLrMatchData] = useState(null);
   const [showLrPopup, setShowLrPopup] = useState(false);
+  // Themed scan-time validation popup (replaces the plain native Alert). null = hidden.
+  const [validation, setValidation] = useState(null);
   // Set true once the user picks "Replace with scanned" in popup B — unblocks Submit.
   const [replaceWithScanned, setReplaceWithScanned] = useState(false);
   // Queue ids the user has discarded/ignored locally.
@@ -106,14 +109,18 @@ export default function ScanScreen({
     }
   }, [party]);
 
-  // After invoice list (re)loads, apply any pending extraction fill
+  // After invoice list (re)loads, apply any pending extraction fill. Also
+  // re-runs when pendingFill itself changes — if the resolved party was
+  // already selected (e.g. re-scanning for the same party), the [party]
+  // effect never re-fires and invoiceList/invoiceLoading never change, so
+  // this must not rely solely on those two to notice the new pending fill.
   useEffect(() => {
     if (!pendingFill) return;
     if (invoiceLoading) return; // wait until load actually finishes
     applyExtractionFill(pendingFill);
     setPendingFill(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [invoiceList, invoiceLoading]);
+  }, [invoiceList, invoiceLoading, pendingFill]);
 
   async function loadPartyList() {
     setPartyLoading(true);
@@ -152,9 +159,14 @@ export default function ScanScreen({
         // do NOT overwrite what the user just scanned with a blank value.
         if (res.data.lrNo) {
           setLrNo(res.data.lrNo);
-          // Do NOT load the previously-saved LR date — the LR Date must always be
-          // today's generation date (incl. when re-scanning an invoice that
-          // already has an LR). The picker still allows a manual change.
+          // Adopt the LR's own saved date too. Safe for the scan flow: every
+          // caller awaits this before re-applying the freshly-scanned OCR date,
+          // so a live scan still wins. Leaving it on today's date meant picking
+          // an already-LR'd invoice showed the wrong LR date.
+          if (res.data.lrDate) {
+            const d = parseDateString(res.data.lrDate);
+            if (d) setLrDate(d);
+          }
         }
       }
     } catch (e) {
@@ -252,6 +264,13 @@ export default function ScanScreen({
     const ext = fullResult.extracted_data || {};
     const entry = fullResult.entry || {};
     const cd = fullResult.client_data || {};
+    console.log('[DBG applyExtractionFill]', {
+      ext_lr_date: ext.lr_date,
+      entry_lr_date: entry.lr_date,
+      cd_lr_date: cd.lr_date,
+      cd_existing_lr_date: cd.existing_lr_date,
+      resolved: !!fullResult.resolvedInvoice,
+    });
 
     // LR number / date come from extraction (the user is *assigning* an LR here).
     // Prefer the freshly scanned LR; fall back to any existing LR on file so the
@@ -262,6 +281,12 @@ export default function ScanScreen({
       cd.existing_lr_no ||
       entry.lr_number ||
       ext.lr_number;
+    // LR DATE = the date printed on the LR document (OCR), e.g. "23/07/2026".
+    // The freshly-scanned OCR date (entry/extracted) MUST win over any
+    // existing_lr_date already saved on the invoice (last-resort fallback only),
+    // otherwise re-scanning an invoice that already has an LR shows the old date.
+    const lrDateStr =
+      entry.lr_date || ext.lr_date || cd.lr_date || cd.existing_lr_date;
 
     // Direct path: invoice already resolved from the eway/invoice number — select
     // it by uniqueId (no fragile text matching) and pull its DB detail.
@@ -288,9 +313,11 @@ export default function ScanScreen({
       setInvoiceNumber(String(resolved.invNo || ''));
       await loadInvoiceDetail(resolved.uniqueId);
       if (lrNumber) setLrNo(String(lrNumber));
-      // LR Date is NOT taken from the scanned document — a freshly generated LR
-      // must keep today's date (the generation date). The picker still allows
-      // a manual change if a different date is ever needed.
+      // LR Date = the date read from the LR document (OCR). Picker still overrides.
+      if (lrDateStr) {
+        const d = parseDateString(lrDateStr);
+        if (d) setLrDate(d);
+      }
       return;
     }
 
@@ -321,10 +348,13 @@ export default function ScanScreen({
       if (ext.transporter_name) setTransporter(String(ext.transporter_name));
     }
 
-    // Always apply the LR NUMBER from extraction last — overrides the empty DB
-    // value when a new LR is being assigned. LR DATE is intentionally left at
-    // today's generation date (not OCR-derived); the picker still allows edits.
+    // Always apply the LR NUMBER + LR DATE from extraction last. LR Date comes
+    // from the LR document (OCR); the picker still allows a manual override.
     if (lrNumber) setLrNo(String(lrNumber));
+    if (lrDateStr) {
+      const d = parseDateString(lrDateStr);
+      if (d) setLrDate(d);
+    }
   }
 
   function parseDateString(str) {
@@ -762,7 +792,18 @@ export default function ScanScreen({
     } else if (cd) {
       // mfms-resolved case — party/invoice already filled; just load the LR.
       if (cd.existing_lr_no) setLrNo(String(cd.existing_lr_no));
-      // LR Date stays at today's generation date — do not load the saved date.
+      // LR Date = the date printed on the LR document (OCR), falling back to the
+      // date already saved against the invoice. This branch used to leave the
+      // picker on today's date, so opening an already-assigned LR silently
+      // replaced the real LR date with today.
+      // `result` is the component-level extraction state (set by startExtraction);
+      // extractionResult is only in scope inside the extraction/dup-check helpers.
+      const ext = result?.extracted_data || {};
+      const lrDateStr = ext.lr_date || cd.lr_date || cd.existing_lr_date;
+      if (lrDateStr) {
+        const d = parseDateString(lrDateStr);
+        if (d) setLrDate(d);
+      }
     }
     // Now editing the existing record → clear gating so edits can be saved.
     setLrMatchStatus(null);
@@ -898,11 +939,18 @@ export default function ScanScreen({
       const effLrStatus =
         cd?.lr_match_status || (cd?.lr_already_assigned ? 'same_lr_saved' : 'fresh');
       if (cd && cd.invoice_not_found && effLrStatus === 'fresh' && !dupFound) {
-        Alert.alert(
-          'Invoice not found',
+        const msg =
           cd.validation_message ||
-            'This invoice is not created in the system. Please create the invoice first, then scan again.',
-        );
+          'This invoice is not created in the system. Please create the invoice first, then scan again.';
+        // "No invoice/e-way could be read" is informational (pick manually);
+        // anything else is a genuine not-in-system warning.
+        const couldNotRead = /could be read/i.test(msg);
+        setValidation({
+          title: couldNotRead ? 'Select invoice manually' : 'Invoice not found',
+          message: msg,
+          icon: couldNotRead ? 'information-circle' : 'alert-circle',
+          iconColor: couldNotRead ? COLORS.accent : COLORS.warn,
+        });
       }
       // loadHistory();
     } catch (e) {
@@ -1326,11 +1374,12 @@ export default function ScanScreen({
           >
             <Text style={lrDate ? styles.dateText : styles.datePlaceholder}>
               {lrDate
-                ? lrDate.toLocaleDateString('en-GB', {
-                    day: '2-digit',
-                    month: '2-digit',
-                    year: 'numeric',
-                  })
+                ? // Format with LOCAL date parts (not toLocaleDateString, which on
+                  // Hermes renders in UTC and shows the previous day, e.g. a local
+                  // 23/07 appearing as 22/07 in IST). Matches the saved value.
+                  `${String(lrDate.getDate()).padStart(2, '0')}/${String(
+                    lrDate.getMonth() + 1,
+                  ).padStart(2, '0')}/${lrDate.getFullYear()}`
                 : 'Select date'}
             </Text>
             <Ionicons name="calendar-outline" size={18} color={COLORS.text2} />
@@ -1451,6 +1500,16 @@ export default function ScanScreen({
         onKeepExisting={handleKeepExisting}
         onReplaceScanned={handleReplaceScanned}
         onCancel={handleCancelPopup}
+      />
+
+      {/* ---- Themed scan-time validation popup (replaces native Alert) ---- */}
+      <ValidationPopup
+        visible={!!validation}
+        title={validation?.title}
+        message={validation?.message}
+        icon={validation?.icon}
+        iconColor={validation?.iconColor}
+        onClose={() => setValidation(null)}
       />
     </ScrollView>
   );

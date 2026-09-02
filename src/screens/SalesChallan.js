@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useCallback, useRef } from 'react';
 import {
   View,
   Text,
@@ -60,8 +60,11 @@ const SalesChallan = ({ navigation }) => {
     }, [navigation]),
   );
 
-  // Fetch Party Data (case = 13)
+  // Fetch Party Data (case = 13) — called when the Party dropdown is first
+  // opened, not on mount. The ref keeps a repeat open from refetching.
+  const partyLoaded = useRef(false);
   const fetchPartyData = async () => {
+    if (partyLoaded.current || loading.partyid) return;
     setLoading(prev => ({ ...prev, partyid: true }));
     try {
       const response = await salesService.fetchPartyData();
@@ -69,6 +72,7 @@ const SalesChallan = ({ navigation }) => {
 
       if (response.success) {
         setPartyData(response.data);
+        partyLoaded.current = true;
       } else {
         Alert.alert('Error', response.error || 'Failed to fetch party data');
       }
@@ -312,11 +316,6 @@ const SalesChallan = ({ navigation }) => {
     // );
   };
 
-  // Load initial data
-  useEffect(() => {
-    fetchPartyData();
-  }, []);
-
   return (
     <SafeAreaView style={styles.topSafeArea} edges={['top']}>
       <View style={styles.container}>
@@ -346,6 +345,7 @@ const SalesChallan = ({ navigation }) => {
           onChange={item => handleFieldChange('partyid', item.value)}
           placeholder="Select Party"
           loading={loading.partyid}
+          onOpen={fetchPartyData}
         />
 
         {/* Entry No */}

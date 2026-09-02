@@ -88,7 +88,8 @@ const RackUpdateScreen = ({ navigation }) => {
             value={vm.godown}
             onChange={item => vm.setGodown(item.value)}
             placeholder="Select Godown"
-            loading={vm.dropdownLoading}
+            loading={vm.godownLoading}
+            onOpen={vm.loadGodownList}
           />
 
           {/* Rack No. */}

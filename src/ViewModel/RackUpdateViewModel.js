@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { Alert } from 'react-native';
 import { rackUpdateService } from '../services/rackUpdateService';
+import { useLazyList } from '../hooks/useLazyList';
 
 export const useRackUpdateViewModel = () => {
   // ─── Form field state ──────────────────────────────────────────────────────
@@ -8,9 +9,9 @@ export const useRackUpdateViewModel = () => {
   const [rack, setRack] = useState(null);
 
   // ─── Dropdown data state ───────────────────────────────────────────────────
-  const [godownList, setGodownList] = useState([]);
+  // Godown loads on first open; Rack still cascades off the chosen godown.
+  const godownSrc = useLazyList(rackUpdateService.fetchGodownData, 'rackUpdate/godown');
   const [rackList, setRackList] = useState([]);
-  const [dropdownLoading, setDropdownLoading] = useState(false);
   const [rackLoading, setRackLoading] = useState(false);
 
   // ─── Barcode state ─────────────────────────────────────────────────────────
@@ -27,11 +28,6 @@ export const useRackUpdateViewModel = () => {
   const scrollViewRef = useRef(null);
   const scannerSectionY = useRef(null);
 
-  // ─── Load godown dropdown on mount ─────────────────────────────────────────
-  useEffect(() => {
-    loadGodownData();
-  }, []);
-
   // ─── Reload rack list when godown changes ──────────────────────────────────
   useEffect(() => {
     if (godown) {
@@ -41,18 +37,6 @@ export const useRackUpdateViewModel = () => {
       setRack(null);
     }
   }, [godown]);
-
-  const loadGodownData = async () => {
-    setDropdownLoading(true);
-    try {
-      const godownRes = await rackUpdateService.fetchGodownData();
-      if (godownRes.success) setGodownList(godownRes.data);
-    } catch (error) {
-      console.error('Error loading godown data:', error);
-    } finally {
-      setDropdownLoading(false);
-    }
-  };
 
   const loadRackData = async godownId => {
     setRackLoading(true);
@@ -66,6 +50,20 @@ export const useRackUpdateViewModel = () => {
       setRackLoading(false);
     }
   };
+
+  // ─── Pre-fill the grid on module open (case 48 / app_add_sp) ───────────────
+  // Barcodes staged in ord_barscan from a previous session are still there —
+  // load them so the grid matches server state and duplicates are visible.
+  useEffect(() => {
+    (async () => {
+      const res = await rackUpdateService.fetchSavedBarcodes({ formvalues: '' });
+      if (res.success && Array.isArray(res.data) && res.data.length) {
+        setScannedBarcodes(
+          res.data.map((item, i) => ({ ...item, id: item.id || `saved_${i}` })),
+        );
+      }
+    })();
+  }, []);
 
   // ─── Barcode helpers ───────────────────────────────────────────────────────
   const cleanBarcode = barcode => {
@@ -442,9 +440,10 @@ export const useRackUpdateViewModel = () => {
     setRack,
 
     // Dropdown lists
-    godownList,
+    godownList: godownSrc.data,
+    godownLoading: godownSrc.loading,
+    loadGodownList: godownSrc.load,
     rackList,
-    dropdownLoading,
     rackLoading,
 
     // Barcode / grid

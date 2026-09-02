@@ -1,7 +1,8 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useCallback, useRef, useEffect } from 'react';
 import { Alert } from 'react-native';
 import { stockService } from '../services/stockService';
 import { inwardService } from '../services/inwardService';
+import { useLazyList } from '../hooks/useLazyList';
 
 export const useStockCheckingViewModel = ({ selectedItems, formData, challanData } = {}) => {
   // ─── Dropdown field state ───────────────────────────────────────────────────
@@ -9,11 +10,10 @@ export const useStockCheckingViewModel = ({ selectedItems, formData, challanData
   const [godown, setGodown] = useState(null);
   const [rack, setRack] = useState(null);
 
-  // ─── Dropdown data state ────────────────────────────────────────────────────
-  const [checkerList, setCheckerList] = useState([]);
-  const [godownList, setGodownList] = useState([]);
-  const [rackList, setRackList] = useState([]);
-  const [dropdownLoading, setDropdownLoading] = useState(false);
+  // ─── Dropdown data (each fetched on first open, not on mount) ───────────────
+  const checkerSrc = useLazyList(inwardService.fetchStockCheckerData, 'stock/checker');
+  const godownSrc = useLazyList(inwardService.fetchStockGodownData, 'stock/godown');
+  const rackSrc = useLazyList(inwardService.fetchStockRackData, 'stock/rack');
 
   // ─── Barcode / grid state ───────────────────────────────────────────────────
   const [scannedBarcodes, setScannedBarcodes] = useState([]);
@@ -29,28 +29,19 @@ export const useStockCheckingViewModel = ({ selectedItems, formData, challanData
   const scrollViewRef = useRef(null);
   const scannerSectionY = useRef(null);
 
-  // ─── Load all dropdowns on mount ────────────────────────────────────────────
+  // ─── Pre-fill the grid on module open (case 48 / app_add_sp) ────────────────
+  // Barcodes staged in ord_barscan from a previous session are still there —
+  // load them so the grid matches server state and duplicates are visible.
   useEffect(() => {
-    loadDropdownData();
+    (async () => {
+      const res = await stockService.fetchSavedBarcodes({ formvalues: '' });
+      if (res.success && Array.isArray(res.data) && res.data.length) {
+        setScannedBarcodes(
+          res.data.map((item, i) => ({ ...item, id: item.id || `saved_${i}` })),
+        );
+      }
+    })();
   }, []);
-
-  const loadDropdownData = async () => {
-    setDropdownLoading(true);
-    try {
-      const [checkerRes, godownRes, rackRes] = await Promise.all([
-        inwardService.fetchStockCheckerData(),
-        inwardService.fetchStockGodownData(),
-        inwardService.fetchStockRackData(),
-      ]);
-      if (checkerRes.success) setCheckerList(checkerRes.data);
-      if (godownRes.success) setGodownList(godownRes.data);
-      if (rackRes.success) setRackList(rackRes.data);
-    } catch (error) {
-      console.error('Error loading dropdown data:', error);
-    } finally {
-      setDropdownLoading(false);
-    }
-  };
 
   // ─── Barcode helpers ────────────────────────────────────────────────────────
   const cleanBarcode = barcode => {
@@ -409,10 +400,15 @@ export const useStockCheckingViewModel = ({ selectedItems, formData, challanData
     setRack,
 
     // Dropdown lists
-    checkerList,
-    godownList,
-    rackList,
-    dropdownLoading,
+    checkerList: checkerSrc.data,
+    checkerLoading: checkerSrc.loading,
+    loadCheckerList: checkerSrc.load,
+    godownList: godownSrc.data,
+    godownLoading: godownSrc.loading,
+    loadGodownList: godownSrc.load,
+    rackList: rackSrc.data,
+    rackLoading: rackSrc.loading,
+    loadRackList: rackSrc.load,
 
     // Barcode / grid
     scannedBarcodes,

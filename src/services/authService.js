@@ -3,6 +3,7 @@ import { storageService } from './storageService';
 import { API_CONFIG } from '../config/api';
 import { axiosApiService } from './axiosApiService'; // Import axios service
 import { xhrService } from './xhrApiService'; // Fallback service
+import { registerDeviceForUser } from './pushService'; // 2FA: enroll this phone
 
 class AuthService {
   constructor() {
@@ -84,6 +85,9 @@ class AuthService {
 
     if (result.success && result.data) {
       const storageSuccess = await storageService.setUserData(result.data);
+
+      // 2FA: register this phone as an approval device (best-effort, non-blocking).
+      registerDeviceForUser(result.data?.user_id).catch(() => {});
 
       if (storageSuccess) {
         return {

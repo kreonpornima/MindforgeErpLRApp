@@ -80,17 +80,41 @@ export const stockReportService = {
     }
   },
 
+  // Case 74 — Grade Group list (independent, session-only — not cascaded).
+  fetchGradeGroupList: async () => {
+    try {
+      const params = await baseParams({
+        case: API_CONFIG.GENERAL_CASES.STOCK_REPORT_GRADEGROUP,
+      });
+      const result = await apiService.makeApiCall('getMFAPI.php', params);
+      const data = (result.data || []).map(item =>
+        toOption(
+          item,
+          ['gradegroup', 'GradeGroup', 'gradegroupname', 'name'],
+          ['gradegroupid', 'GradeGroupId', 'id', 'gradegroup', 'GradeGroup'],
+        ),
+      );
+      return { success: true, data };
+    } catch (error) {
+      console.error('StockReport fetchGradeGroupList error:', error);
+      return { success: false, data: [], error: error.message };
+    }
+  },
+
   // Case 53 — Report rows. Every filter is optional; blanks widen the report.
   // Maps the full selectable column set from app_stockreport_data. Columns the
   // SP doesn't (yet) return simply fall back to '-'/0, so this stays safe whether
   // or not the wider SP is deployed — the screen decides which to actually show.
-  fetchReport: async ({ quality = '', design = '', shade = '' } = {}) => {
+  fetchReport: async ({ quality = '', design = '', shade = '', gradegroup = '' } = {}) => {
     try {
       const params = await baseParams({
         case: API_CONFIG.GENERAL_CASES.STOCK_REPORT_DATA,
         quality: quality ?? '',
         design: design ?? '',
         shade: shade ?? '',
+        // Forwarded for when app_stockreport_data is extended to accept a
+        // @GradeGroup filter; case 53 ignores it until then (harmless).
+        gradegroup: gradegroup ?? '',
       });
       const result = await apiService.makeApiCall('getMFAPI.php', params);
       const data = (result.data || []).map(item => ({

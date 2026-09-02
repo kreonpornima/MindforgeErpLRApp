@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { stockReportService } from '../services/stockReportService';
+import { useLazyList } from '../hooks/useLazyList';
 
 /**
  * Stock Report screen logic.
@@ -16,27 +17,19 @@ export const useStockReportViewModel = () => {
   const [quality, setQuality] = useState(null);
   const [design, setDesign] = useState(null);
   const [shade, setShade] = useState(null);
+  const [gradegroup, setGradegroup] = useState(null);
 
-  // Dropdown option lists
-  const [qualityList, setQualityList] = useState([]);
+  // Dropdown option lists — Quality loads on first open, Design/Shade cascade.
+  // Grade Group is independent (session-only SP), so it also loads on first open.
+  const qualitySrc = useLazyList(stockReportService.fetchQualityList, 'stockReport/quality');
+  const gradeGroupSrc = useLazyList(stockReportService.fetchGradeGroupList, 'stockReport/gradegroup');
   const [designList, setDesignList] = useState([]);
   const [shadeList, setShadeList] = useState([]);
-  const [dropdownLoading, setDropdownLoading] = useState(false);
 
   // Report results
   const [records, setRecords] = useState([]);
   const [loading, setLoading] = useState(false);
   const [hasSearched, setHasSearched] = useState(false);
-
-  // Quality list once on mount.
-  useEffect(() => {
-    (async () => {
-      setDropdownLoading(true);
-      const res = await stockReportService.fetchQualityList();
-      if (res.success) setQualityList(res.data);
-      setDropdownLoading(false);
-    })();
-  }, []);
 
   // Quality changed → reload designs (scoped to the quality id), clear lower
   // filters. Designs load only once a quality is chosen (avoids pulling the whole
@@ -76,6 +69,7 @@ export const useStockReportViewModel = () => {
       quality: quality || '',
       design: design || '',
       shade: shade || '',
+      gradegroup: gradegroup || '',
     });
     setRecords(res.success ? res.data : []);
     setLoading(false);
@@ -86,6 +80,7 @@ export const useStockReportViewModel = () => {
     setQuality(null);
     setDesign(null);
     setShade(null);
+    setGradegroup(null);
     setRecords([]);
     setHasSearched(false);
   };
@@ -95,9 +90,15 @@ export const useStockReportViewModel = () => {
     quality, setQuality,
     design, setDesign,
     shade, setShade,
+    gradegroup, setGradegroup,
     // option lists
-    qualityList, designList, shadeList,
-    dropdownLoading,
+    qualityList: qualitySrc.data,
+    qualityLoading: qualitySrc.loading,
+    loadQualityList: qualitySrc.load,
+    gradeGroupList: gradeGroupSrc.data,
+    gradeGroupLoading: gradeGroupSrc.loading,
+    loadGradeGroupList: gradeGroupSrc.load,
+    designList, shadeList,
     // results
     records, loading, hasSearched,
     // actions

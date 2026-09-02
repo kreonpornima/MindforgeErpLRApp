@@ -69,11 +69,12 @@ export const packingChallanService = {
   },
 
   // Case 55 — order numbers for a party (app_pc_orderno)
-  getOrders: async partyId => {
+  getOrders: async (partyId, formvalues = '') => {
     try {
       const params = await baseParams({
         case: API_CONFIG.GENERAL_CASES.PC_ORDERNO,
         partyid: partyId,
+        formvalues: typeof formvalues === 'string' ? formvalues : JSON.stringify(formvalues),
       });
       const result = await apiService.makeApiCall('getMFAPI.php', params);
       return (result.data || []).map(x => {
@@ -128,6 +129,24 @@ export const packingChallanService = {
 
   // Case 59 — validate a scanned barcode (app_pc_scan)
   // → { found:true, item:{...} } | { found:false, status:'taken'|'not_found' }
+  // Case 48 — already-scanned rows for this user (app_add_sp). Called when the
+  // module opens so the grid shows anything left staged in ord_barscan from a
+  // previous session. Same contract as salesService.fetchSavedBarcodes.
+  fetchSavedBarcodes: async ({ formvalues = '' } = {}) => {
+    try {
+      const params = await baseParams({
+        case: '48',
+        Type: 'packingchallan',
+        formvalues,
+      });
+      const result = await apiService.makeApiCall('getMFAPI.php', params);
+      return { success: true, data: result.data || [] };
+    } catch (e) {
+      console.warn('[packingChallan] fetchSavedBarcodes failed:', e.message);
+      return { success: false, data: [] };
+    }
+  },
+
   scan: async (barcode, orderUniqueIds = []) => {
     try {
       const params = await baseParams({
@@ -141,6 +160,13 @@ export const packingChallanService = {
       const result = await apiService.makeApiCall('getMFAPI.php', params);
       const row = (result.data || [])[0];
       if (!row) return { found: false, status: 'not_found' };
+      // app_pc_scan never returns a `status` column — it flags bad scans by writing
+      // "<barcode>-Not Found" / "<barcode>-Taken" into `msg` and returning the row
+      // with every other column NULL. Without this the screen accepted those rows
+      // as valid scans, which is why they listed blank with 0 qty.
+      const msg = String(row.msg || row.Msg || '');
+      if (/not\s*found/i.test(msg)) return { found: false, status: 'not_found' };
+      if (/taken/i.test(msg)) return { found: false, status: 'taken' };
       const status = row.status || row.Status;
       if (status && status !== 'found') return { found: false, status };
       return { found: true, item: row };

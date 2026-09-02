@@ -138,16 +138,11 @@ switch($case){
                             // $output["data"]["Telegram"] = "1"; 
                             // $output["data"]["Password"] = "0"; 
                         }else{
-                            // Telegram send failed (Telegram is currently blocked on the
-                            // server). TEMP fallback: the OTP is already saved in
-                            // users.LoginOTP, so return it directly so the user can still
-                            // log in. ⚠ SECURITY: this exposes the OTP in the API response —
-                            // remove once Telegram delivery is restored.
-                            $output['error'] = 0;
-                            $output['type'] = 2;
-                            $output['label'] = 'Enter OTP';
-                            $output['msg'] = 'Telegram unavailable. Your OTP is: ' . $otp;
-                            $output['otp'] = (string)$otp;
+                            $output['error'] = 1;
+                            $output['msg'] = "Unknown Error";
+                            if(strlen($msg['description']) > 1){
+                                $output['msg'] = $msg['description'];
+                            }			
                         }
                         // Array ( [ok] => [error_code] => 400 [description] => Bad Request: chat not found )
                         // Array ( [ok] => 1 [result] => Array ( [message_id] => 13 [from] => Array ( [id] => 8179051405 [is_bot] => 1 [first_name] => Mindforge AI ERP [username] => MF_ERPbot ) [chat] => Array ( [id] => 416265626 [first_name] => Mitesh [username] => MiteshSonigra [type] => private ) [date] => 1739014614 [text] => Welcome to Mindforge AI ERP. Your OTP is 589996. Valid for 5mins only. ) )
@@ -242,7 +237,7 @@ switch($case){
                         break;
                     }
                 } else {
-                    $output['error'] = 0;
+                    $output['error'] = 0; 
                     $output['msg'] = "Error in getting user data";
                 }
             }
@@ -259,9 +254,9 @@ switch($case){
             $Role = isset($_REQUEST['Role']) ? $_REQUEST['Role'] : "";
             // $type = isset($_REQUEST['type']) ? $_REQUEST['type'] : "";
             // $userdata = isset($_REQUEST['userdata']) ? $_REQUEST['userdata'] : "";
-            $sql = "SELECT users.ID as user_id, users.Username, users.isActive, Name, Role, users.GroupID, LastCompanyID, LastDivisionID,
-                    LastYear, UserType, Category, TelegramID, LoginOTP, datediff(second, OTPGeneratedAt,GETDATE()) as OTPExpiry,
-                    AiCompany.GroupID as DeveloperGroupID, Aireg.ID as RegID FROM users
+            $sql = "SELECT users.ID as user_id, users.Username, users.isActive, Name, Role, users.GroupID, LastCompanyID, LastDivisionID, 
+                    LastYear, UserType, Category, TelegramID, LoginOTP, datediff(second, OTPGeneratedAt,GETDATE()) as OTPExpiry, 
+                    AiCompany.GroupID as DeveloperGroupID, Aireg.ID as RegID FROM users 
                     LEFT JOIN AiCompany ON users.LastCompanyID = AiCompany.ID 
                     LEFT JOIN AiGroup ON users.GroupID = AiGroup.ID 
                     LEFT JOIN Aireg ON users.LastCompanyID=Aireg.CompanyID AND users.LastDivisionID=Aireg.DivisionID
@@ -285,7 +280,7 @@ switch($case){
                 $OTPExpiry = $result['result_set'][$i]['OTPExpiry'];
                 if($Category == 2)
                     $group = $result['result_set'][$i]['DeveloperGroupID'];
-                break;
+                break;  
             }
             unset($result['result_set'][$i]['Password']);
             unset($result['result_set'][$i]['isActive']);
@@ -657,7 +652,15 @@ switch($case){
                 for($i = 0; $i < sizeof($result['result_set'][0]); $i++){
                     $output["data"][$i] = $result['result_set'][0][$i];
                 }
-            } 
+            }
+        } else {
+            // $output['error'] defaults to 1 with no reason attached, so a failed
+            // save reaches the app and the web module as a bare error with no
+            // detail — both then show a generic "save failed". Pass the database
+            // layer's message through so the real cause is visible.
+            if(isset($result['msg']) && $result['msg'] !== '')             { $output['msg'] = $result['msg']; }
+            elseif(isset($result['message']) && $result['message'] !== '') { $output['msg'] = $result['message']; }
+            else { $output['msg'] = 'app_sc_save failed (database layer returned no detail)'; }
         }
         break;
 
@@ -1709,12 +1712,16 @@ switch($case){
         //Cancel
         $RegID = isset($_REQUEST['RegID']) ? $_REQUEST['RegID'] : 0;
         $user_id = isset($_REQUEST['user_id']) ? $_REQUEST['user_id'] : 0;
-        $type = isset($_REQUEST['Type']) ? $_REQUEST['Type'] : '';  //stockchecking,inwardchecking,gatepass,godownupdateentry,rackupdate
-        $formvalues = isset($_REQUEST['formvalues']) ? $_REQUEST['formvalues'] : '';
+        $type = isset($_REQUEST['Type']) ? $_REQUEST['Type'] : '';  //stockchecking,inwardchecking,gatepass,godownupdateentry,rackupdate,saleschallan,packingchallan,issjob
+        // SP is app_add_sp(@barcode, @type, @session) — it does NOT declare
+        // @formvalues, so passing that made every call fail with error=1 (silently:
+        // the callers treat a failure as "no saved rows"). Cases 46 and 47 already
+        // use this same @barcode/@type/@session shape.
+        $barcode = isset($_REQUEST['barcode']) ? $_REQUEST['barcode'] : '';
         setClientRegisterID($RegID, $user_id, $case);
         $session_vars = getSessionVars();
-        $data['params'] = ['@type','@formvalues','@session'];
-        $sp['values'] = ["'$type'","'$formvalues'","'$session_vars'"];
+        $data['params'] = ['@barcode','@type','@session'];
+        $sp['values'] = ["'$barcode'","'$type'","'$session_vars'"];
         $result = db::getInstance()->db_sp_select('app_add_sp', $data['params'], $sp['values']);
         
         if($result['error'] == 0){
@@ -1727,9 +1734,7 @@ switch($case){
             }
         }
         break;
-		
 	
-
     case "50":
         // Stock Report: Quality dropdown
         // SP: app_stockreport_quality(@session) — internally runs sp_GridReport_5685
@@ -1801,7 +1806,7 @@ switch($case){
 
     case "53":
         // Stock Report: Report rows (WareHouse Stock Report — ReportID 5685)
-        // SP: app_stockreport_data(@Quality, @Design, @Shade, @session)
+        // SP: app_stockreport_data(@Quality, @Design, @Shade, @GradeGroup, @session)
         //     — internally runs sp_GridReport_5685 into a temp table, then filters
         // Returns: grade, balpcs, balqty, barcode. All filters optional (blank = all).
         $RegID = isset($_REQUEST['RegID']) ? $_REQUEST['RegID'] : 0;
@@ -1809,10 +1814,11 @@ switch($case){
         $quality = isset($_REQUEST['quality']) ? $_REQUEST['quality'] : '';
         $design = isset($_REQUEST['design']) ? $_REQUEST['design'] : '';
         $shade = isset($_REQUEST['shade']) ? $_REQUEST['shade'] : '';
+        $gradegroup = isset($_REQUEST['gradegroup']) ? $_REQUEST['gradegroup'] : '';
         setClientRegisterID($RegID, $user_id, $case);
         $session_vars = getSessionVars();
-        $data['params'] = ['@Quality', '@Design', '@Shade', '@session'];
-        $sp['values'] = ["'$quality'", "'$design'", "'$shade'", "'$session_vars'"];
+        $data['params'] = ['@Quality', '@Design', '@Shade', '@GradeGroup', '@session'];
+        $sp['values'] = ["'$quality'", "'$design'", "'$shade'", "'$gradegroup'", "'$session_vars'"];
         $result = db::getInstance()->db_sp_select('app_stockreport_data', $data['params'], $sp['values']);
         if($result['error'] == 0){
             $output["error"] = 0;
@@ -1824,6 +1830,29 @@ switch($case){
             }
         }
         break;
+
+    case "74":
+        // Stock Report: Grade Group dropdown (independent — not cascaded)
+        // SP: app_stockreport_gradegroup(@session)
+        // Returns: gradegroup (+ id). Added after Shade in the filter list.
+        $RegID = isset($_REQUEST['RegID']) ? $_REQUEST['RegID'] : 0;
+        $user_id = isset($_REQUEST['user_id']) ? $_REQUEST['user_id'] : 0;
+        setClientRegisterID($RegID, $user_id, $case);
+        $session_vars = getSessionVars();
+        $data['params'] = ['@session'];
+        $sp['values'] = ["'$session_vars'"];
+        $result = db::getInstance()->db_sp_select('app_stockreport_gradegroup', $data['params'], $sp['values']);
+        if($result['error'] == 0){
+            $output["error"] = 0;
+            $output["response"] = "true";
+            if(sizeof($result['result_set']) > 0 ) {
+                for($i = 0; $i < sizeof($result['result_set'][0]); $i++){
+                    $output["data"][$i] = $result['result_set'][0][$i];
+                }
+            }
+        }
+        break;
+
 
     // ── Packing Challan — 1:1 mirror of Sales Challan cases 13-22 (app_sc_* → app_pc_*) ──
     case "54":
@@ -1855,10 +1884,11 @@ switch($case){
         $RegID = isset($_REQUEST['RegID']) ? $_REQUEST['RegID'] : 0;
         $user_id = isset($_REQUEST['user_id']) ? $_REQUEST['user_id'] : 0;
         $partyid = isset($_REQUEST['partyid']) ? $_REQUEST['partyid'] : 0;
+        $formvalues = isset($_REQUEST['formvalues']) ? $_REQUEST['formvalues'] : '';
         setClientRegisterID($RegID, $user_id, $case);
         $session_vars = getSessionVars();
-        $data['params'] = ['@Partyid', '@session'];
-        $sp['values'] = ["'$partyid'", "'$session_vars'"];
+        $data['params'] = ['@Partyid', '@session', '@formvalues'];
+        $sp['values'] = ["'$partyid'", "'$session_vars'", "'$formvalues'"];
         $result = db::getInstance()->db_sp_select('app_pc_orderno', $data['params'], $sp['values']);
         if($result['error'] == 0){
             $output["error"] = 0;
@@ -2049,19 +2079,50 @@ switch($case){
         }
         break;
 
+    case "64":
+        // =0 (local) scanned-receipt upload — mirrors api/media-local-upload.php,
+        // but authenticates by RegID (server-to-server from mfms) instead of a session.
+        $RegID   = isset($_REQUEST['RegID'])   ? $_REQUEST['RegID']   : 0;
+        $user_id = isset($_REQUEST['user_id']) ? $_REQUEST['user_id'] : 0;
+        setClientRegisterID($RegID, $user_id, $case);
+        $fileData = base64_decode(isset($_REQUEST['image']) ? $_REQUEST['image'] : '');
+        $originalFileName = isset($_REQUEST['filename']) ? $_REQUEST['filename'] : ('upload_' . time() . '.jpg');
+        $fileSize = strlen($fileData);
+        if ($fileSize === 0) { $output['error'] = 1; $output['msg'] = 'No file data received'; break; }
+        $extension = strtolower(pathinfo($originalFileName, PATHINFO_EXTENSION));
+        if ($extension === '') { $extension = 'jpg'; }
+        $folder = 'img/';
+        $LOCAL_MEDIA_PATH = dirname(__DIR__) . '/img/';
+        if (!is_dir($LOCAL_MEDIA_PATH)) { mkdir($LOCAL_MEDIA_PATH, 0755, true); }
+        $secureFileName = bin2hex(random_bytes(16)) . '.' . $extension;
+        $filePath = $LOCAL_MEDIA_PATH . $secureFileName;
+        if (file_put_contents($filePath, $fileData) === false) { $output['error'] = 1; $output['msg'] = 'Failed to save file'; break; }
+        $userId = intval($user_id);
+        $sql = "INSERT INTO kmainmedia (MediaName, MediaType, MediaFolder, OriginalFileName, FieldFolder, FullServerPath, FileSize, UploadedBy, UploadedAt)
+                VALUES ('" . db::getInstance()->real_escape_string($secureFileName) . "',
+                        '" . db::getInstance()->real_escape_string($extension) . "',
+                        '" . db::getInstance()->real_escape_string($folder) . "',
+                        '" . db::getInstance()->real_escape_string($originalFileName) . "',
+                        '" . db::getInstance()->real_escape_string($folder) . "',
+                        '" . db::getInstance()->real_escape_string($filePath) . "',
+                        $fileSize, $userId, GETDATE())";
+        $result = db::getInstance()->db_insertQuery($sql, "lrimgupload-64");
+        if (!$result || !isset($result['last_id'])) { @unlink($filePath); $output['error'] = 1; $output['msg'] = 'Database insert failed'; break; }
+        $output['error'] = 0; $output['response'] = 'true';
+        $output['data']['mediaId']  = $result['last_id'];
+        $output['data']['filePath'] = $folder . $secureFileName;
+        break;
+	
     case "65":
         // Packing Challan: HASTEY DD  (top-level dropdown, loaded on screen open)
-        // SP: app_pc_hastey(@Hastey, @session) — cloned from app_pc_party, so it
-        // takes the same (@Hastey, @session) signature even though @Hastey is unused
-        // here (it returns the full hastey list). @Hastey must still be passed or the
-        // SP call fails. Returns columns: hastey, hasteyid.
-        // The selected hasteyid is then passed back to case 54 to filter Party.
+        // SP: app_pc_hastey(@session) — same shape as app_pc_party (case 54).
+        // The selected hastey id is then passed back to case 54 to filter Party.
         $RegID = isset($_REQUEST['RegID']) ? $_REQUEST['RegID'] : 0;
         $user_id = isset($_REQUEST['user_id']) ? $_REQUEST['user_id'] : 0;
         setClientRegisterID($RegID, $user_id, $case);
         $session_vars = getSessionVars();
-        $data['params'] = ['@Hastey', '@session'];
-        $sp['values'] = ["''", "'$session_vars'"];
+        $data['params'] = ['@session'];
+        $sp['values'] = ["'$session_vars'"];
         $result = db::getInstance()->db_sp_select('app_pc_hastey', $data['params'], $sp['values']);
         if($result['error'] == 0){
             $output["error"] = 0;
@@ -2185,6 +2246,80 @@ switch($case){
         }
         break;
 
+    // ── Finish Cutpack (Lobson, Master_GenAppModules id 14, group 51) ──────────
+    // Header fields Packer (dropdown) + Remark (text), then barcode scan → grid →
+    // save. Mirrors the Finish-Issue-to-Job-Work cases (66/69/70) but with its
+    // own app_fcp_* SPs and a Packer/Remark header context instead of
+    // Process/Transport/Delivery-At/No.-of-Bale.
+    case "71":
+        // Finish Cutpack: PACKER DD  (app_fcp_packer — @session only)
+        $RegID = isset($_REQUEST['RegID']) ? $_REQUEST['RegID'] : 0;
+        $user_id = isset($_REQUEST['user_id']) ? $_REQUEST['user_id'] : 0;
+        setClientRegisterID($RegID, $user_id, $case);
+        $session_vars = getSessionVars();
+        $data['params'] = ['@session'];
+        $sp['values'] = ["'$session_vars'"];
+        $result = db::getInstance()->db_sp_select('app_fcp_packer', $data['params'], $sp['values']);
+        if($result['error'] == 0){
+            $output["error"] = 0;
+            $output["response"] = "true";
+            if(sizeof($result['result_set']) > 0 ) {
+                for($i = 0; $i < sizeof($result['result_set'][0]); $i++){
+                    $output["data"][$i] = $result['result_set'][0][$i];
+                }
+            }
+        }
+        break;
+
+    case "72":
+        // Finish Cutpack: Scan  (app_fcp_scan — mirror of app_issjob_scan)
+        // @barcode = scanned code, @uniqueids = already-scanned (dup guard),
+        // @form = header context (packer||remark).
+        $RegID = isset($_REQUEST['RegID']) ? $_REQUEST['RegID'] : 0;
+        $user_id = isset($_REQUEST['user_id']) ? $_REQUEST['user_id'] : 0;
+        $uniqueids = isset($_REQUEST['uniqueids']) ? $_REQUEST['uniqueids'] : '';
+        $barcode = isset($_REQUEST['barcode']) ? $_REQUEST['barcode'] : '';
+        $form = isset($_REQUEST['form']) ? $_REQUEST['form'] : '';
+        setClientRegisterID($RegID, $user_id, $case);
+        $session_vars = getSessionVars();
+        $data['params'] = ['@barcode', '@uniqueids', '@session', '@form'];
+        $sp['values'] = ["'$barcode'", "'$uniqueids'", "'$session_vars'", "'$form'"];
+        $result = db::getInstance()->db_sp_select('app_fcp_scan', $data['params'], $sp['values']);
+        if($result['error'] == 0){
+            $output["error"] = 0;
+            $output["response"] = "true";
+            if(sizeof($result['result_set']) > 0 ) {
+                for($i = 0; $i < sizeof($result['result_set'][0]); $i++){
+                    $output["data"][$i] = $result['result_set'][0][$i];
+                }
+            }
+        }
+        break;
+
+    case "73":
+        // Finish Cutpack: Entry Save  (app_fcp_save — mirror of app_issjob_save)
+        // @formvalues = JSON header (packer/remark) + scanned line items;
+        // @entryno blank for new.
+        $RegID = isset($_REQUEST['RegID']) ? $_REQUEST['RegID'] : 0;
+        $user_id = isset($_REQUEST['user_id']) ? $_REQUEST['user_id'] : 0;
+        $entryno = isset($_REQUEST['entryno']) ? $_REQUEST['entryno'] : '';
+        $formvalues = isset($_REQUEST['formvalues']) ? $_REQUEST['formvalues'] : '';
+        setClientRegisterID($RegID, $user_id, $case);
+        $session_vars = getSessionVars();
+        $data['params'] = ['@entryno', '@session', '@formvalues'];
+        $sp['values'] = ["'$entryno'", "'$session_vars'", "'$formvalues'"];
+        $result = db::getInstance()->db_sp_select('app_fcp_save', $data['params'], $sp['values']);
+        if($result['error'] == 0){
+            $output["error"] = 0;
+            $output["response"] = "true";
+            if(sizeof($result['result_set']) > 0 ) {
+                for($i = 0; $i < sizeof($result['result_set'][0]); $i++){
+                    $output["data"][$i] = $result['result_set'][0][$i];
+                }
+            }
+        }
+        break;
+
     default:
         echo "hi";
 }
@@ -2236,22 +2371,9 @@ function sendTelegramMessage($chat_id, $message, $token) {
     curl_setopt($ch, CURLOPT_POST, 1);
     curl_setopt($ch, CURLOPT_POSTFIELDS, $data);
     curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-    // This server (Apache/Win64) has no CA bundle, so HTTPS to api.telegram.org
-    // fails verification and curl_exec returns false → OTP never sends. Skip
-    // verification, same as CallAPI() does for the other outbound calls.
-    curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
-    curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, false);
-    // Telegram is currently blocked on this server, so the send always fails.
-    // Fail fast (2s connect / 3s total) so login isn't stuck waiting before the
-    // OTP fallback kicks in. Raise these once Telegram delivery is restored.
-    curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 2);
-    curl_setopt($ch, CURLOPT_TIMEOUT, 3);
     $response = curl_exec($ch);
-    if ($response === false) {
-        // Surface the curl error so the caller doesn't just show "Unknown Error".
-        $response = json_encode(['ok' => false, 'description' => 'Telegram send failed: ' . curl_error($ch)]);
-    }
     curl_close($ch);
+    // print_r($response);		
     return $response;
 }
 ?>

@@ -3,6 +3,29 @@ import { storageService } from './storageService';
 import { API_CONFIG } from '../config/api';
 
 export const rackUpdateService = {
+  // Case 48 — already-scanned rows for this user (app_add_sp). Called when the
+  // module opens so the grid shows anything left staged in ord_barscan from a
+  // previous session. Same contract as salesService.fetchSavedBarcodes.
+  fetchSavedBarcodes: async ({ formvalues = '' } = {}) => {
+    try {
+      const userData = await storageService.getUserData();
+      const params = {
+        type: 'general.php',
+        case: '48',
+        RegID:
+          (await storageService.getCurrentRegId()) || userData?.userData?.RegID,
+        user_id: userData?.userId || userData?.user_id,
+        Type: 'rackupdate',
+        formvalues,
+      };
+      const result = await apiService.makeApiCall('getMFAPI.php', params);
+      return { success: true, data: result.data || [] };
+    } catch (e) {
+      console.warn('[rackUpdate] fetchSavedBarcodes failed:', e.message);
+      return { success: false, data: [] };
+    }
+  },
+
   // Fetch Godown Data (case = 43, DropdownType = 'godown')
   fetchGodownData: async () => {
     try {

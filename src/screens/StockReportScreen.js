@@ -207,7 +207,8 @@ const StockReportScreen = ({ navigation }) => {
             placeholder="All qualities"
             data={vm.qualityList}
             value={vm.quality}
-            loading={vm.dropdownLoading}
+            loading={vm.qualityLoading}
+            onOpen={vm.loadQualityList}
             onChange={item => vm.setQuality(item.value)}
           />
           <CustomDropdown
@@ -223,6 +224,15 @@ const StockReportScreen = ({ navigation }) => {
             data={vm.shadeList}
             value={vm.shade}
             onChange={item => vm.setShade(item.value)}
+          />
+          <CustomDropdown
+            label="Grade Group"
+            placeholder="All grade groups"
+            data={vm.gradeGroupList}
+            value={vm.gradegroup}
+            loading={vm.gradeGroupLoading}
+            onOpen={vm.loadGradeGroupList}
+            onChange={item => vm.setGradegroup(item.value)}
           />
 
           {/* Actions */}

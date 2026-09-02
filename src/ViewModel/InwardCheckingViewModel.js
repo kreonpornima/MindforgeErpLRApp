@@ -1,6 +1,7 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useCallback } from 'react';
 import { Alert } from 'react-native';
 import { inwardService } from '../services/inwardService';
+import { useLazyList } from '../hooks/useLazyList';
 
 export const useInwardCheckingViewModel = () => {
   // ─── Form field state ────────────────────────────────────────────────────────
@@ -12,12 +13,11 @@ export const useInwardCheckingViewModel = () => {
   const [wMtrs, setWMtrs] = useState('');
   const [remark, setRemark] = useState('');
 
-  // ─── Dropdown data state ─────────────────────────────────────────────────────
-  const [partyList, setPartyList] = useState([]);
-  const [registerList, setRegisterList] = useState([]);
-  const [checkerList, setCheckerList] = useState([]);
-  const [godownList, setGodownList] = useState([]);
-  const [dropdownLoading, setDropdownLoading] = useState(false);
+  // ─── Dropdown data (each fetched on first open, not on mount) ────────────────
+  const registerSrc = useLazyList(inwardService.fetchRegisterData, 'inward/register');
+  const partySrc = useLazyList(inwardService.fetchPartyData, 'inward/party');
+  const checkerSrc = useLazyList(inwardService.fetchCheckerData, 'inward/checker');
+  const godownSrc = useLazyList(inwardService.fetchGodownData, 'inward/godown');
 
   // ─── Barcode / grid state ────────────────────────────────────────────────────
   const [scannedBarcodes, setScannedBarcodes] = useState([]);
@@ -28,32 +28,6 @@ export const useInwardCheckingViewModel = () => {
   const [saving, setSaving] = useState(false);
   const [processingBarcodes, setProcessingBarcodes] = useState([]);
   const [columnTotals, setColumnTotals] = useState({});
-
-  // ─── Load all dropdowns on mount ─────────────────────────────────────────────
-  useEffect(() => {
-    loadDropdownData();
-  }, []);
-
-  const loadDropdownData = async () => {
-    setDropdownLoading(true);
-    try {
-      const [registerRes, partyRes, checkerRes, godownRes] = await Promise.all([
-        inwardService.fetchRegisterData(),
-        inwardService.fetchPartyData(),
-        inwardService.fetchCheckerData(),
-        inwardService.fetchGodownData(),
-      ]);
-
-      if (registerRes.success) setRegisterList(registerRes.data);
-      if (partyRes.success) setPartyList(partyRes.data);
-      if (checkerRes.success) setCheckerList(checkerRes.data);
-      if (godownRes.success) setGodownList(godownRes.data);
-    } catch (error) {
-      console.error('Error loading inward dropdown data:', error);
-    } finally {
-      setDropdownLoading(false);
-    }
-  };
 
   // ─── Barcode helpers ──────────────────────────────────────────────────────────
   const cleanBarcode = barcode => {
@@ -463,12 +437,19 @@ export const useInwardCheckingViewModel = () => {
     remark,
     setRemark,
 
-    // Dropdown lists
-    partyList,
-    registerList,
-    checkerList,
-    godownList,
-    dropdownLoading,
+    // Dropdown lists (each fetched on first open)
+    registerList: registerSrc.data,
+    registerLoading: registerSrc.loading,
+    loadRegisterList: registerSrc.load,
+    partyList: partySrc.data,
+    partyLoading: partySrc.loading,
+    loadPartyList: partySrc.load,
+    checkerList: checkerSrc.data,
+    checkerLoading: checkerSrc.loading,
+    loadCheckerList: checkerSrc.load,
+    godownList: godownSrc.data,
+    godownLoading: godownSrc.loading,
+    loadGodownList: godownSrc.load,
 
     // Barcode / grid
     scannedBarcodes,

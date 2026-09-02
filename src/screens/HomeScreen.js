@@ -104,6 +104,26 @@ const MODULE_CONFIG = {
     screen: 'FinishIssueJobWorkScreen',
     description: 'Issue finished stock to job work',
   },
+  // Purchase Bill scan (Rashi). Register module id 13 in master_genappmodules +
+  // map_GenAppModule_Group for the Rashi group so the tile shows for those
+  // users (access-driven, like Stock Report id 11 / Finish Issue id 12).
+  13: {
+    icon: 'file-document-outline',
+    color: '#7C3AED',
+    bgColor: '#EDE9FE',
+    screen: 'PurchaseBillScreen',
+    description: 'Scan and attach purchase bills',
+  },
+  // Finish Cutpack (Lobson, Master_GenAppModules id 14, group 51). Header
+  // Packer + Remark, then barcode scan → grid → save. Access-driven, like the
+  // rest — the tile shows for Lobson users via map_GenAppModule_Group.
+  14: {
+    icon: 'content-cut',
+    color: '#EA580C',
+    bgColor: '#FFEDD5',
+    screen: 'FinishCutPackScreen',
+    description: 'Scan and pack finished cutpack',
+  },
 };
 
 const getGreeting = () => {

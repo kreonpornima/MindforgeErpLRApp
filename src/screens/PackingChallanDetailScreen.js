@@ -10,14 +10,20 @@ import CustomTextInput from '../components/CustomTextInput';
 import CustomDropdown from '../components/CustomDropdown';
 import BarcodeScannerNew from '../components/BarcodeScannerNew';
 import { packingChallanService } from '../services/packingChallanService';
+import { useLazyList } from '../hooks/useLazyList';
+
+// lookup() takes the type, so wrap each one in a stable fetcher.
+const fetchParties = () => packingChallanService.lookup('party');
+const fetchTransports = () => packingChallanService.lookup('transport');
 
 export default function PackingChallanDetailScreen({ navigation, route }) {
   const { partyId, partyName, orderNos, selectedItems = [] } = route.params || {};
   const orderUniqueIds = selectedItems.map(s => s.orderRefId).filter(Boolean);
 
-  const [consigneeList, setConsigneeList] = useState([]);
-  const [transportList, setTransportList] = useState([]);
-  const [dropdownLoading, setDropdownLoading] = useState(false);
+  // Consignee and Delivery At are both the party list — one shared lazy loader,
+  // so opening either one fills both.
+  const partySrc = useLazyList(fetchParties, 'pc/party');
+  const transportSrc = useLazyList(fetchTransports, 'pc/transport');
 
   const [form, setForm] = useState({
     consigneeId: '', deliveryAtId: '', transportId: '',
@@ -36,20 +42,56 @@ export default function PackingChallanDetailScreen({ navigation, route }) {
   const scrollRef = useRef(null);
   const scanSectionY = useRef(0);
 
+  // Pre-fill the grid on module open (case 48 / app_add_sp). Barcodes staged in
+  // ord_barscan from a previous session are still there — load them so the grid
+  // matches server state (app_pc_save reads ord_barscan, so they WILL be saved).
   useEffect(() => {
     (async () => {
-      setDropdownLoading(true);
-      const [parties, transports] = await Promise.all([
-        packingChallanService.lookup('party'),
-        packingChallanService.lookup('transport'),
-      ]);
-      setConsigneeList(parties);
-      setTransportList(transports);
-      setDropdownLoading(false);
+      const res = await packingChallanService.fetchSavedBarcodes({ formvalues: '' });
+      if (res.success && Array.isArray(res.data) && res.data.length) {
+        setScanned(
+          res.data.map((row, i) => {
+            const it = normalizeRow(row);
+            return { ...it, _id: it.barcode ? String(it.barcode) : `saved_${i}` };
+          }),
+        );
+      }
     })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const cleanBarcode = b => String(b || '').replace(/-?\s*Not\s*Found/gi, '').trim();
+
+  // app_pc_scan's final SELECT is:
+  //   Barcode, Orno, Quality, Design, Shade, Qty, Grade, LotNo, Rack, Godown,
+  //   refid, pquality, baleno, msg
+  // — capitalised, and the order number is "Orno". Everything below reads lowercase
+  // keys, so the row rendered blank. Normalise once at ingest (case-insensitive, so
+  // it keeps working if the SP's casing changes). NOTE: the SP does not return pcs.
+  const normalizeRow = row => {
+    const lc = {};
+    Object.keys(row || {}).forEach(k => {
+      lc[k.toLowerCase().replace(/[\s_]/g, '')] = row[k];
+    });
+    const get = (...names) => names.map(nm => lc[nm]).find(v => v != null && v !== '');
+    return {
+      ...row,
+      barcode: get('barcode'),
+      qty: get('qty', 'balqty', 'mtrs'),
+      pcs: get('pcs'),                       // not in the SP's SELECT — stays undefined
+      quality: get('quality'),
+      design: get('design'),
+      shade: get('shade'),
+      grade: get('grade'),
+      lotno: get('lotno'),
+      rack: get('rack'),
+      godown: get('godown'),
+      baleno: get('baleno'),
+      refid: get('refid'),
+      orderno: get('orno', 'orderno'),
+      msg: get('msg'),
+    };
+  };
 
   const handleScan = async raw => {
     const bc = cleanBarcode(raw);
@@ -62,7 +104,7 @@ export default function PackingChallanDetailScreen({ navigation, route }) {
     try {
       const res = await packingChallanService.scan(bc, orderUniqueIds);
       if (res.found && res.item) {
-        setScanned(prev => [{ ...res.item, _id: `${bc}` }, ...prev]);
+        setScanned(prev => [{ ...normalizeRow(res.item), _id: `${bc}` }, ...prev]);
       } else if (res.status === 'taken') {
         Alert.alert('Already taken', `Barcode ${bc} is already used/dispatched.`);
       } else {
@@ -84,6 +126,8 @@ export default function PackingChallanDetailScreen({ navigation, route }) {
   };
 
   const fmtNum = v => { const x = Number(v); return isFinite(x) ? String(Number(x.toFixed(2))) : '0'; };
+  // app_pc_scan doesn't return pcs, so only show it if some row actually carries one.
+  const hasPcs = scanned.some(it => it.pcs != null);
   const totalPcs = fmtNum(scanned.reduce((s, it) => s + (Number(it.pcs) || 0), 0));
   const totalQty = fmtNum(scanned.reduce((s, it) => s + (Number(it.qty) || 0), 0));
 
@@ -140,16 +184,19 @@ export default function PackingChallanDetailScreen({ navigation, route }) {
             <View style={styles.headerRight} />
           </View>
 
-          <ScrollView ref={scrollRef} style={styles.scrollView} contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+          <ScrollView ref={scrollRef} style={styles.scrollView} contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
             <CustomTextInput label="Party" value={partyName} editable={false} placeholder="Party" />
             <CustomTextInput label="Order Nos" value={orderNos} editable={false} placeholder="Order Numbers" multiline />
 
-            <CustomDropdown label="Consignee" data={consigneeList} value={form.consigneeId}
-              onChange={item => setField('consigneeId', item.value)} placeholder="Select Consignee" loading={dropdownLoading} />
-            <CustomDropdown label="Delivery At" data={consigneeList} value={form.deliveryAtId}
-              onChange={item => setField('deliveryAtId', item.value)} placeholder="Select Delivery At" loading={dropdownLoading} />
-            <CustomDropdown label="Transport" data={transportList} value={form.transportId}
-              onChange={item => setField('transportId', item.value)} placeholder="Select Transport" loading={dropdownLoading} />
+            <CustomDropdown label="Consignee" data={partySrc.data} value={form.consigneeId}
+              onChange={item => setField('consigneeId', item.value)} placeholder="Select Consignee"
+              loading={partySrc.loading} onOpen={partySrc.load} />
+            <CustomDropdown label="Delivery At" data={partySrc.data} value={form.deliveryAtId}
+              onChange={item => setField('deliveryAtId', item.value)} placeholder="Select Delivery At"
+              loading={partySrc.loading} onOpen={partySrc.load} />
+            <CustomDropdown label="Transport" data={transportSrc.data} value={form.transportId}
+              onChange={item => setField('transportId', item.value)} placeholder="Select Transport"
+              loading={transportSrc.loading} onOpen={transportSrc.load} />
 
             <CustomTextInput label="No of Bales" value={form.noOfBales} onChange={v => setField('noOfBales', v)} placeholder="Enter number of bales" keyboardType="numeric" />
             <CustomTextInput label="Bale No" value={form.baleNo} onChange={v => setField('baleNo', v)} placeholder="Enter Bale No" />
@@ -181,7 +228,7 @@ export default function PackingChallanDetailScreen({ navigation, route }) {
               {/* Summary */}
               <View style={styles.summaryRow}>
                 <Text style={styles.summaryText}>Scanned: {scanned.length}</Text>
-                <Text style={styles.summaryText}>Pcs: {totalPcs}  •  Mtrs: {totalQty}</Text>
+                <Text style={styles.summaryText}>{hasPcs ? `Pcs: ${totalPcs}  •  ` : ''}Mtrs: {totalQty}</Text>
                 {scanned.length > 0 && (
                   <TouchableOpacity onPress={clearAll}><Text style={styles.clearText}>Clear All</Text></TouchableOpacity>
                 )}
@@ -197,7 +244,7 @@ export default function PackingChallanDetailScreen({ navigation, route }) {
                   <View style={{ flex: 1 }}>
                     <View style={styles.scanTop}>
                       <Text style={styles.scanBarcode}>{it.barcode}</Text>
-                      <Text style={styles.scanQty}>Pcs {fmtNum(it.pcs)} • {fmtNum(it.qty)} mt</Text>
+                      <Text style={styles.scanQty}>{it.pcs != null ? `Pcs ${fmtNum(it.pcs)} • ` : ''}{fmtNum(it.qty)} mt</Text>
                     </View>
                     <Text style={styles.scanSub}>{it.quality || '-'}{it.design ? '  •  ' + it.design : ''}{it.shade ? '  •  ' + it.shade : ''}{it.orderno ? '   (Ord ' + it.orderno + ')' : ''}</Text>
                   </View>

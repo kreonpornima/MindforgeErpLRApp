@@ -20,13 +20,37 @@ async function baseParams(extra = {}) {
   };
 }
 
-const pick = (o, ks) => ks.map(k => o[k]).find(v => v != null);
+// Case-insensitive key lookup — these SPs are not consistent about casing
+// (app_issjob_delat returns City/Cityid, app_issjob_process returns process/processid).
+const pick = (o, ks) => {
+  if (!o) return undefined;
+  const lower = {};
+  Object.keys(o).forEach(k => {
+    lower[k.toLowerCase()] = o[k];
+  });
+  return ks.map(k => lower[String(k).toLowerCase()]).find(v => v != null);
+};
+
+// Last-resort fallbacks: these dropdown SPs return one label column plus one
+// <name>id column, so if none of the expected names match, take the first key
+// that doesn't end in "id" as the label and the first that does as the value.
+// Without this a renamed column silently renders every row as "Unknown".
+const firstNonIdValue = o => {
+  const k = Object.keys(o || {}).find(
+    x => !/id$/i.test(x) && o[x] != null && o[x] !== '',
+  );
+  return k ? o[k] : undefined;
+};
+const firstIdValue = o => {
+  const k = Object.keys(o || {}).find(x => /id$/i.test(x) && o[x] != null);
+  return k ? o[k] : undefined;
+};
 
 // Shared mapper for the three header dropdowns ({ label, value }).
 const toOptions = (rows, labelKeys, idKeys) =>
   (rows || []).map(x => ({
-    label: String(pick(x, labelKeys) ?? 'Unknown'),
-    value: pick(x, idKeys) ?? '',
+    label: String(pick(x, labelKeys) ?? firstNonIdValue(x) ?? 'Unknown'),
+    value: pick(x, idKeys) ?? firstIdValue(x) ?? '',
   }));
 
 export const issJobService = {
@@ -69,11 +93,30 @@ export const issJobService = {
       const result = await apiService.makeApiCall('getMFAPI.php', params);
       return {
         success: true,
-        data: toOptions(result.data, ['delat', 'deliveryat', 'DeliveryAt', 'name', 'label'],
-          ['delatid', 'deliveryatid', 'id', 'value']),
+        // app_issjob_delat actually returns City / Cityid.
+        data: toOptions(result.data, ['city', 'delat', 'deliveryat', 'name', 'label'],
+          ['cityid', 'delatid', 'deliveryatid', 'id', 'value']),
       };
     } catch (e) {
       console.warn('[issJob] fetchDelat failed:', e.message);
+      return { success: false, data: [] };
+    }
+  },
+
+  // Case 48 — already-scanned rows for this user (app_add_sp). Called when the
+  // module opens so the grid shows anything left staged in ord_barscan from a
+  // previous session. Same contract as salesService.fetchSavedBarcodes.
+  fetchSavedBarcodes: async ({ formvalues = '' } = {}) => {
+    try {
+      const params = await baseParams({
+        case: '48',
+        Type: 'issjob',
+        formvalues,
+      });
+      const result = await apiService.makeApiCall('getMFAPI.php', params);
+      return { success: true, data: result.data || [] };
+    } catch (e) {
+      console.warn('[issJob] fetchSavedBarcodes failed:', e.message);
       return { success: false, data: [] };
     }
   },

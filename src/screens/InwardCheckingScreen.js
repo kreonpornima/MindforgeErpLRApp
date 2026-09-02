@@ -91,7 +91,8 @@ const InwardCheckingScreen = ({ navigation }) => {
               value={vm.register}
               onChange={item => vm.setRegister(item.value)}
               placeholder="Select Register"
-              loading={vm.dropdownLoading}
+              loading={vm.registerLoading}
+              onOpen={vm.loadRegisterList}
             />
 
             <CustomDropdown
@@ -100,7 +101,8 @@ const InwardCheckingScreen = ({ navigation }) => {
               value={vm.party}
               onChange={item => vm.setParty(item.value)}
               placeholder="Select Party"
-              loading={vm.dropdownLoading}
+              loading={vm.partyLoading}
+              onOpen={vm.loadPartyList}
             />
 
             <CustomDropdown
@@ -109,7 +111,8 @@ const InwardCheckingScreen = ({ navigation }) => {
               value={vm.checker}
               onChange={item => vm.setChecker(item.value)}
               placeholder="Select Checker"
-              loading={vm.dropdownLoading}
+              loading={vm.checkerLoading}
+              onOpen={vm.loadCheckerList}
             />
 
             <CustomDropdown
@@ -118,7 +121,8 @@ const InwardCheckingScreen = ({ navigation }) => {
               value={vm.godown}
               onChange={item => vm.setGodown(item.value)}
               placeholder="Select Godown"
-              loading={vm.dropdownLoading}
+              loading={vm.godownLoading}
+              onOpen={vm.loadGodownList}
             />
 
             <CustomTextInput

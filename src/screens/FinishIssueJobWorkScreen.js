@@ -82,7 +82,8 @@ const FinishIssueJobWorkScreen = ({ navigation }) => {
             value={vm.process}
             onChange={item => vm.setProcess(item.value)}
             placeholder="Select Process"
-            loading={vm.dropdownLoading}
+            loading={vm.processLoading}
+            onOpen={vm.loadProcessList}
           />
 
           <CustomDropdown
@@ -91,7 +92,8 @@ const FinishIssueJobWorkScreen = ({ navigation }) => {
             value={vm.transport}
             onChange={item => vm.setTransport(item.value)}
             placeholder="Select Transport"
-            loading={vm.dropdownLoading}
+            loading={vm.transportLoading}
+            onOpen={vm.loadTransportList}
           />
 
           <CustomDropdown
@@ -100,7 +102,8 @@ const FinishIssueJobWorkScreen = ({ navigation }) => {
             value={vm.deliveryAt}
             onChange={item => vm.setDeliveryAt(item.value)}
             placeholder="Select Delivery At"
-            loading={vm.dropdownLoading}
+            loading={vm.delatLoading}
+            onOpen={vm.loadDelatList}
           />
 
           {/* No. Of Bale */}

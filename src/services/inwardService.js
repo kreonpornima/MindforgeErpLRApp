@@ -2,6 +2,15 @@ import { apiService } from './apiService';
 import { storageService } from './storageService';
 import { API_CONFIG } from '../config/api';
 
+// Column casing is not consistent across these SPs — app_Stkchk_checker returns
+// `checker`/`checkerid` while app_Stkchk_godown returns `Godown`/`Godownid`.
+// Match on the lower-cased name so either spelling works.
+const col = (item, base) => {
+  if (!item) return undefined;
+  const k = Object.keys(item).find(x => x.toLowerCase() === base);
+  return k ? item[k] : undefined;
+};
+
 export const inwardService = {
   // Fetch Register Data (case = 25)
   fetchRegisterData: async () => {
@@ -21,8 +30,8 @@ export const inwardService = {
       const result = await apiService.makeApiCall('getMFAPI.php', params);
 
       const formattedData = result.data.map(item => ({
-        label: item.Reg || 'Unknown Register',
-        value: item.Regid,
+        label: col(item, 'reg') || 'Unknown Register',
+        value: col(item, 'regid'),
       }));
 
       return {
@@ -58,8 +67,8 @@ export const inwardService = {
       const result = await apiService.makeApiCall('getMFAPI.php', params);
 
       const formattedData = result.data.map(item => ({
-        label: item.party || 'Unknown Party',
-        value: item.partyid,
+        label: col(item, 'party') || 'Unknown Party',
+        value: col(item, 'partyid'),
       }));
 
       return {
@@ -95,8 +104,8 @@ export const inwardService = {
       const result = await apiService.makeApiCall('getMFAPI.php', params);
 
       const formattedData = result.data.map(item => ({
-        label: item.Checker || 'Unknown Checker',
-        value: item.Checkerid,
+        label: col(item, 'checker') || 'Unknown Checker',
+        value: col(item, 'checkerid'),
       }));
 
       return {
@@ -132,8 +141,8 @@ export const inwardService = {
       const result = await apiService.makeApiCall('getMFAPI.php', params);
 
       const formattedData = result.data.map(item => ({
-        label: item.Godown || 'Unknown Godown',
-        value: item.Godownid,
+        label: col(item, 'godown') || 'Unknown Godown',
+        value: col(item, 'godownid'),
       }));
 
       return {
@@ -169,8 +178,8 @@ export const inwardService = {
       const result = await apiService.makeApiCall('getMFAPI.php', params);
 
       const formattedData = result.data.map(item => ({
-        label: item.Checker || 'Unknown Checker',
-        value: item.Checkerid,
+        label: col(item, 'checker') || 'Unknown Checker',
+        value: col(item, 'checkerid'),
       }));
 
       return {
@@ -206,8 +215,8 @@ export const inwardService = {
       const result = await apiService.makeApiCall('getMFAPI.php', params);
 
       const formattedData = result.data.map(item => ({
-        label: item.Godown || 'Unknown Godown',
-        value: item.Godownid,
+        label: col(item, 'godown') || 'Unknown Godown',
+        value: col(item, 'godownid'),
       }));
 
       return {
@@ -243,8 +252,8 @@ export const inwardService = {
       const result = await apiService.makeApiCall('getMFAPI.php', params);
 
       const formattedData = result.data.map(item => ({
-        label: item.Rack || item.rack || 'Unknown Rack',
-        value: item.Rackid || item.rackid,
+        label: col(item, 'rack') || 'Unknown Rack',
+        value: col(item, 'rackid'),
       }));
 
       return {

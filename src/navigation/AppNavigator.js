@@ -20,6 +20,7 @@ import SalesSubDetailScreen from '../screens/Dashboard/SalesSubDetailScreen';
 import SalesBillDetailScreen from '../screens/Dashboard/SalesBillDetailScreen';
 import PdfReportScreen from '../screens/PdfReportScreen';
 import LrEntryScreen from '../screens/LrEntryScreen';
+import PurchaseBillScreen from '../screens/PurchaseBillScreen';
 import GatePassScreen from '../screens/GatePassScreen';
 import GodownUpdateEntryScreen from '../screens/GodownUpdateEntryScreen';
 import RackUpdateScreen from '../screens/RackUpdateScreen';
@@ -29,9 +30,13 @@ import PackingChallanScreen from '../screens/PackingChallanScreen';
 import PackingChallanDetailScreen from '../screens/PackingChallanDetailScreen';
 import StockReportScreen from '../screens/StockReportScreen';
 import FinishIssueJobWorkScreen from '../screens/FinishIssueJobWorkScreen';
+import FinishCutPackScreen from '../screens/FinishCutPackScreen';
+import SignInApprovalScreen from '../screens/SignInApprovalScreen';
 
 import { storageService } from '../services/storageService';
 import { COLORS } from '../utils/constants';
+import { navigationRef, flushPendingNavigation } from './navigationRef';
+import { initPushHandlers } from '../services/pushService';
 
 const Stack = createStackNavigator();
 
@@ -41,6 +46,13 @@ const AppNavigator = () => {
 
   useEffect(() => {
     checkAuthStatus();
+    let cleanup;
+    try {
+      cleanup = initPushHandlers();
+    } catch (e) {
+      console.log('[push] initPushHandlers failed:', e && e.message);
+    }
+    return () => { try { cleanup && cleanup(); } catch (_) {} };
   }, []);
 
   const checkAuthStatus = async () => {
@@ -63,7 +75,7 @@ const AppNavigator = () => {
   }
 
   return (
-    <NavigationContainer>
+    <NavigationContainer ref={navigationRef} onReady={flushPendingNavigation}>
       <Stack.Navigator
         initialRouteName={isLoggedIn ? 'Home' : 'Login'}
         screenOptions={{
@@ -238,6 +250,24 @@ const AppNavigator = () => {
           name="FinishIssueJobWorkScreen"
           component={FinishIssueJobWorkScreen}
           options={{ headerShown: false }}
+        />
+
+        <Stack.Screen
+          name="FinishCutPackScreen"
+          component={FinishCutPackScreen}
+          options={{ headerShown: false }}
+        />
+
+        <Stack.Screen
+          name="PurchaseBillScreen"
+          component={PurchaseBillScreen}
+          options={{ headerShown: false }}
+        />
+
+        <Stack.Screen
+          name="SignInApprovalScreen"
+          component={SignInApprovalScreen}
+          options={{ title: 'Sign-in request', headerBackTitle: ' ' }}
         />
       </Stack.Navigator>
     </NavigationContainer>

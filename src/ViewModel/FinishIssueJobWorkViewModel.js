@@ -1,6 +1,7 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useCallback, useRef, useEffect } from 'react';
 import { Alert } from 'react-native';
 import { issJobService } from '../services/issJobService';
+import { useLazyList } from '../hooks/useLazyList';
 
 // Finish Issue to Job Work (Lobson, form 8033). Same shape as the Stock-Checking
 // view-model: three header dropdowns + a "No. Of Bale" input, then scan → grid →
@@ -13,11 +14,10 @@ export const useFinishIssueJobWorkViewModel = () => {
   const [deliveryAt, setDeliveryAt] = useState(null);
   const [noOfBale, setNoOfBale] = useState('');
 
-  // ─── Dropdown data ──────────────────────────────────────────────────────────
-  const [processList, setProcessList] = useState([]);
-  const [transportList, setTransportList] = useState([]);
-  const [delatList, setDelatList] = useState([]);
-  const [dropdownLoading, setDropdownLoading] = useState(false);
+  // ─── Dropdown data (loaded on first open, not on mount) ─────────────────────
+  const processSrc = useLazyList(issJobService.fetchProcess, 'issJob/process');
+  const transportSrc = useLazyList(issJobService.fetchTransport, 'issJob/transport');
+  const delatSrc = useLazyList(issJobService.fetchDelat, 'issJob/delat');
 
   // ─── Barcode / grid ─────────────────────────────────────────────────────────
   const [scannedBarcodes, setScannedBarcodes] = useState([]);
@@ -32,23 +32,16 @@ export const useFinishIssueJobWorkViewModel = () => {
   const scrollViewRef = useRef(null);
   const scannerSectionY = useRef(null);
 
-  // ─── Load dropdowns on mount ────────────────────────────────────────────────
+  // ─── Pre-fill the grid on module open (case 48 / app_add_sp) ────────────────
+  // Barcodes staged in ord_barscan from a previous session are still there —
+  // load them so the grid matches server state and duplicates are visible.
   useEffect(() => {
     (async () => {
-      setDropdownLoading(true);
-      try {
-        const [p, t, d] = await Promise.all([
-          issJobService.fetchProcess(),
-          issJobService.fetchTransport(),
-          issJobService.fetchDelat(),
-        ]);
-        if (p.success) setProcessList(p.data);
-        if (t.success) setTransportList(t.data);
-        if (d.success) setDelatList(d.data);
-      } catch (e) {
-        console.error('[issJob] load dropdowns error:', e);
-      } finally {
-        setDropdownLoading(false);
+      const res = await issJobService.fetchSavedBarcodes({ formvalues: '' });
+      if (res.success && Array.isArray(res.data) && res.data.length) {
+        setScannedBarcodes(
+          res.data.map((item, i) => ({ ...item, id: item.id || `saved_${i}` })),
+        );
       }
     })();
   }, []);
@@ -208,16 +201,12 @@ export const useFinishIssueJobWorkViewModel = () => {
 
     setSaving(true);
     try {
-      const payload = {
-        process: process || '',
-        transport: transport || '',
-        deliveryat: deliveryAt || '',
-        noofbale: noOfBale || '',
-        items: validItems,
-      };
+      // SP reads header fields via EXTRACT_FORMVALUE (pipe-delimited "key=value||...",
+      // same format as buildForm() used for scan) — line items come from ord_barscan
+      // server-side (populated during scan), not from formvalues.
       const response = await issJobService.save({
         entryno: '',
-        formvalues: JSON.stringify(payload),
+        formvalues: buildForm(),
       });
 
       if (response.success) {
@@ -243,8 +232,16 @@ export const useFinishIssueJobWorkViewModel = () => {
     transport, setTransport,
     deliveryAt, setDeliveryAt,
     noOfBale, setNoOfBale,
-    // dropdown lists
-    processList, transportList, delatList, dropdownLoading,
+    // dropdown lists (each fetched on first open)
+    processList: processSrc.data,
+    processLoading: processSrc.loading,
+    loadProcessList: processSrc.load,
+    transportList: transportSrc.data,
+    transportLoading: transportSrc.loading,
+    loadTransportList: transportSrc.load,
+    delatList: delatSrc.data,
+    delatLoading: delatSrc.loading,
+    loadDelatList: delatSrc.load,
     // barcode / grid
     scannedBarcodes, selectedGridItems, showScanner, setShowScanner,
     loading, scanning, saving, columnTotals,

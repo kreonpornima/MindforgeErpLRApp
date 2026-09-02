@@ -336,13 +336,22 @@ export const salesService = {
         submissionData,
       );
 
+      // general.php initialises error=1 and only sets it to 0 on success, so a
+      // failed save returns error=1 with an empty data array. Reporting
+      // success:true regardless made the caller treat a failure as "success with
+      // no rows" — which is how a save error surfaced as a generic
+      // "Please try again" instead of the server's actual reason.
+      const ok = result?.error === 0 || result?.error === '0';
       return {
-        success: true,
-        data: result.data,
-        message: result.msg || '',
+        success: ok,
+        data: result?.data || [],
+        message:
+          result?.msg ||
+          result?.message ||
+          (ok ? '' : 'The server rejected the save (no detail returned).'),
       };
     } catch (error) {
-      console.error('Barcode scan error:', error);
+      console.error('Save order details error:', error);
       throw error;
     }
   },

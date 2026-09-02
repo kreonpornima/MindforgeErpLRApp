@@ -71,3 +71,7 @@ keystore.properties
 # Build logs
 android/build_release*.log
 *.log
+
+# Firebase service-account secret — never commit
+*-firebase-adminsdk-*.json
+fcm-service-account.json
